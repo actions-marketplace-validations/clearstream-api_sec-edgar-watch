@@ -1,0 +1,45 @@
+{
+  "name": "sec-edgar-watch",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI & GitHub Action to monitor SEC EDGAR Form 4 insider trades, 8-K, 10-K & 10-Q filings in CI — zero API key.",
+  "type": "module",
+  "main": "src/watch.mjs",
+  "bin": {
+    "sec-edgar-watch": "bin/cli.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "keywords": [
+    "sec-edgar",
+    "form-4",
+    "insider-trading",
+    "10-k",
+    "8-k",
+    "xbrl",
+    "fintech",
+    "finance",
+    "github-action",
+    "cli",
+    "rag",
+    "apify",
+    "clearstream"
+  ],
+  "author": "ClearStream (@clearstream-api)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/clearstream-api/sec-edgar-watch.git"
+  },
+  "homepage": "https://clearstream-api.github.io/sec-edgar-form4-xbrl-api.html"
+}

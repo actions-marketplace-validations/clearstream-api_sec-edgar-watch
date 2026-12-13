@@ -1,0 +1,103 @@
+name: 'SEC EDGAR Form 4 Insider & 8-K/10-K Monitor'
+description: 'Monitor SEC EDGAR Form 4 insider trades, 8-K, 10-K & 10-Q filings on a schedule or in CI — zero API key.'
+author: 'ClearStream (@clearstream-api)'
+branding:
+  icon: 'trending-up'
+  color: 'green'
+
+inputs:
+  tickers:
+    description: 'Space- or comma-separated stock tickers or CIKs to watch (e.g. "NVDA AAPL MSFT")'
+    required: true
+  forms:
+    description: 'Comma-separated SEC form types to monitor (default: "4,8-K,10-K,10-Q")'
+    required: false
+    default: '4,8-K,10-K,10-Q'
+  days:
+    description: 'Lookback window in days (0 = all recent filings, default: 7)'
+    required: false
+    default: '7'
+  limit:
+    description: 'Max matching filings per ticker (default: 5)'
+    required: false
+    default: '5'
+  fail-on-match:
+    description: 'Fail the step if any new matching filings are detected (useful for CI alerts)'
+    required: false
+    default: 'false'
+
+outputs:
+  filings-count:
+    description: 'Total matching SEC EDGAR filings found across all tickers'
+    value: ${{ steps.watch.outputs.filings_count }}
+  latest-filing-date:
+    description: 'Most recent filing date found (YYYY-MM-DD)'
+    value: ${{ steps.watch.outputs.latest_filing_date }}
+  report-json:
+    description: 'Full JSON array of ticker filing reports'
+    value: ${{ steps.watch.outputs.report_json }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run SEC EDGAR Form 4 & 8-K/10-K Monitor
+      id: watch
+      shell: bash
+      env:
+        INPUT_TICKERS: ${{ inputs.tickers }}
+        INPUT_FORMS: ${{ inputs.forms }}
+        INPUT_DAYS: ${{ inputs.days }}
+        INPUT_LIMIT: ${{ inputs.limit }}
+        INPUT_FAIL_ON_MATCH: ${{ inputs.fail-on-match }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        node --input-type=module <<'EOF'
+        import fs from 'node:fs';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+
+        const modUrl = pathToFileURL(path.join(process.env.ACTION_PATH, 'src/watch.mjs')).href;
+        const { watchMultiple } = await import(modUrl);
+
+        const tickers = (process.env.INPUT_TICKERS || '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+        const forms = (process.env.INPUT_FORMS || '4,8-K,10-K,10-Q').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+        const days = Number(process.env.INPUT_DAYS || '7');
+        const limit = Number(process.env.INPUT_LIMIT || '5');
+        const failOnMatch = String(process.env.INPUT_FAIL_ON_MATCH || 'false').toLowerCase() === 'true';
+
+        const results = await watchMultiple(tickers, { forms, days, limit });
+        const allFilings = results.flatMap((r) => r.filings);
+        const latestDate = allFilings.map((f) => f.filingDate).filter(Boolean).sort().reverse()[0] || '';
+
+        if (process.env.GITHUB_OUTPUT) {
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `filings_count=${allFilings.length}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `latest_filing_date=${latestDate}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `report_json<<EOF_JSON\n${JSON.stringify(results)}\nEOF_JSON\n`);
+        }
+
+        const lines = [
+          '## SEC EDGAR Form 4 Insider & 8-K/10-K Monitor',
+          '',
+          `Watched: \`${tickers.join(', ')}\` · Forms: \`${forms.join(', ')}\` · Window: \`${days}d\` · Total matches: **${allFilings.length}**`,
+          '',
+          '| Ticker | Company | Form | Filing Date | Document |',
+          '| --- | --- | :---: | :---: | --- |',
+        ];
+        for (const f of allFilings) {
+          lines.push(`| \`${f.ticker || f.cik}\` | ${f.companyName} | **${f.form}** | ${f.filingDate} | [View Filing](${f.url}) |`);
+        }
+        if (allFilings.length === 0) {
+          lines.push('| — | No matching filings in window | — | — | — |');
+        }
+        lines.push('', '> Extract parsed Form 4 XML insider dollar values, XBRL GAAP financial ratios & RAG Markdown ($2.25/1k, $5/mo free credit): [clearstream/sec-edgar-filings-rag-api](https://apify.com/clearstream/sec-edgar-filings-rag-api)');
+
+        if (process.env.GITHUB_STEP_SUMMARY) {
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+        }
+        console.log(lines.join('\n'));
+
+        if (failOnMatch && allFilings.length > 0) {
+          console.error(`Found ${allFilings.length} matching SEC filing(s) with fail-on-match=true`);
+          process.exit(1);
+        }
+        EOF
